@@ -6,7 +6,11 @@ Le message prend toute la Touch Bar, **quelle que soit l'application au premier 
 
 ```bash
 touchbar "Bonjour !"
+touchbar -b -t 10 "Pause café ☕"   # en tâche de fond, rend la main tout de suite
+touchbar -close                     # retire le message affiché
 ```
+
+Un seul message est affiché à la fois : un nouveau `touchbar` remplace le précédent.
 
 ---
 
@@ -56,14 +60,16 @@ Après chaque modification de `main.swift`, relance les deux dernières commande
 ## Utilisation
 
 ```
-touchbar [-t secondes] [-c couleur] [-s taille] [--] "message"
+touchbar [-t secondes] [-c couleur] [-s taille] [-b] [--] "message"
 echo "message" | touchbar [options]
+touchbar -close
 ```
 
 - **Message en argument :** s'il y a plusieurs mots sans guillemets, ils sont recollés avec des espaces. `touchbar Bonjour à tous` donne donc la même chose que `touchbar "Bonjour à tous"`.
 - **Message sur l'entrée standard :** s'il n'y a aucun message en argument, `touchbar` lit ce qu'une autre commande lui envoie par un pipe (`|`). Les retours à la ligne sont remplacés par `  ·  ` pour que tout tienne sur une seule ligne.
 - **Sans message :** l'aide s'affiche.
-- **Durée :** la commande reste en cours tant que le message est affiché. Ajoute `&` à la fin pour garder la main sur le Terminal.
+- **Durée :** la commande reste en cours tant que le message est affiché. Ajoute `-b` (`--background`) pour la lancer en tâche de fond et garder la main sur le Terminal.
+- **Un seul message à la fois :** si un `touchbar` précédent est encore en cours, le nouveau retire d'abord son message, puis affiche le sien.
 
 ## Options
 
@@ -72,6 +78,8 @@ echo "message" | touchbar [options]
 | `-t N` | `--time N` | Affiche le message pendant `N` secondes, puis le retire. Les décimales sont acceptées (`-t 2.5`). | jusqu'à fermeture manuelle |
 | `-c COULEUR` | `--color COULEUR` | Couleur du texte (voir ci-dessous). | `white` |
 | `-s N` | `--size N` | Taille de la police, en points. | `17` |
+| `-b` | `--background`, `-background` | Lance l'affichage en tâche de fond, détaché du Terminal, et rend la main tout de suite. Le message reste affiché même si on ferme la fenêtre du Terminal. | |
+| `-close` | `--close` | Retire le message affiché par un `touchbar` précédent, puis quitte. Sans effet (et sans erreur) s'il n'y en a pas. Un éventuel message donné avec `-close` est ignoré. | |
 | `-h` | `--help` | Affiche l'aide. | |
 | `--` | | Fin des options : tout ce qui suit est affiché tel quel, même si ça ressemble à une option. | |
 
@@ -118,9 +126,11 @@ Le message disparaît dans l'un de ces cas :
 
 - tu appuies sur le **✕** à gauche de la Touch Bar ;
 - tu **touches le message** lui-même ;
-- tu fais **Ctrl-C** dans le Terminal où tourne la commande ;
+- tu fais **Ctrl-C** dans le Terminal où tourne la commande (sauf avec `-b`) ;
+- tu lances **`touchbar -close`** ;
+- tu lances un **nouveau `touchbar`** : son message remplace le précédent ;
 - la durée donnée avec `-t` est écoulée ;
-- le processus reçoit un signal `SIGTERM` ou `SIGHUP`, par exemple avec `kill` ou `pkill touchbar`, ou quand on ferme la fenêtre du Terminal.
+- le processus reçoit un signal `SIGTERM` ou `SIGHUP`, par exemple avec `kill` ou `pkill touchbar`, ou quand on ferme la fenêtre du Terminal (sauf avec `-b`).
 
 Dans tous les cas, la Touch Bar revient à son état normal.
 
@@ -133,7 +143,7 @@ touchbar "Ne pas oublier d'appeler Marie"
 
 **Message temporaire, sans bloquer le Terminal**
 ```bash
-touchbar -t 10 "Pause café ☕" &
+touchbar -b -t 10 "Pause café ☕"
 ```
 
 **Être prévenu quand une longue commande est finie**
@@ -143,7 +153,7 @@ make && touchbar -c green "Build OK ✅" || touchbar -c red "Build en échec ❌
 
 **Minuteur**
 ```bash
-(sleep 1500 && touchbar -c orange "25 minutes écoulées 🍅") &
+(sleep 1500 && touchbar -b -c orange "25 minutes écoulées 🍅") &
 ```
 
 **Afficher le résultat d'une commande**
@@ -159,9 +169,16 @@ curl -s "wttr.in/Paris?format=3" | touchbar -t 10
 touchbar -t 8 -c blue "Sauvegarde terminée"
 ```
 
+**Afficher un message pendant une tâche, puis le retirer**
+```bash
+touchbar -b -c yellow "Sauvegarde en cours…"
+./sauvegarde.sh
+touchbar -close
+```
+
 **Retirer depuis un autre Terminal un message laissé affiché**
 ```bash
-pkill touchbar
+touchbar -close
 ```
 
 **Raccourci dans `~/.zshrc`** : une fonction qui prévient à la fin de n'importe quelle commande, avec le bon message selon qu'elle a réussi ou échoué :
@@ -174,7 +191,7 @@ notif() { "$@" && touchbar -t 5 -c green -- "✅ $1 terminé" || touchbar -t 5 -
 
 | Code | Signification |
 |---|---|
-| `0` | Message affiché puis fermé normalement, ou aide affichée. |
+| `0` | Message affiché puis fermé normalement, aide affichée, `-close` exécuté (qu'il y ait eu un message à retirer ou non), ou lancement en tâche de fond réussi. |
 | `1` | Erreur : option invalide (couleur inconnue, durée ou taille incorrecte), ou Touch Bar impossible à utiliser. Le message d'erreur est écrit sur la sortie d'erreur (`stderr`). |
 
 ## Fonctionnement
@@ -189,6 +206,9 @@ Avec l'API publique d'Apple (`NSTouchBar`), une application ne peut afficher sa 
 4. La fonction privée `DFRSystemModalShowsCloseBoxWhenFrontMost` de `DFRFoundation.framework` affiche le bouton ✕. Elle est chargée dynamiquement avec `dlopen`/`dlsym`.
 5. À la fermeture, `dismissSystemModalTouchBar:` rend la main au système. Un minuteur vérifie toutes les 0,5 s si la barre est encore visible : si l'utilisateur l'a fermée avec le ✕, le programme se termine aussi.
 
+6. **Un seul message à la fois :** le PID du `touchbar` en cours est noté dans `$TMPDIR/touchbar.pid`. Au démarrage (et avec `-close`), s'il désigne un processus encore vivant nommé `touchbar`, celui-ci reçoit `SIGTERM` ; on attend qu'il ait retiré sa barre et quitté (au plus 2 s, sinon `SIGKILL`). Le fichier est supprimé à la sortie, seulement s'il contient encore notre PID.
+7. **Tâche de fond (`-b`) :** le programme se relance lui-même avec `posix_spawn`, dans une nouvelle session (`POSIX_SPAWN_SETSID`, donc pas de `SIGHUP` à la fermeture du Terminal), entrée et sortie standard redirigées vers `/dev/null`. L'entrée standard ayant déjà été lue, le message est passé en argument après `--`. La sortie d'erreur reste celle du Terminal.
+
 Chaque appel privé est d'abord vérifié (`responds(to:)`, `dlsym`). Si l'API n'existe plus, le programme s'arrête avec une erreur au lieu de planter.
 
 ### Organisation de `main.swift`
@@ -196,6 +216,8 @@ Chaque appel privé est d'abord vérifié (`responds(to:)`, `dlsym`). Si l'API n
 | Section | Rôle |
 |---|---|
 | `Arguments` | Lecture des options (dont `--`) et du message, en arguments ou sur l'entrée standard. |
+| `Instance précédente` | Fichier PID, `-close`, retrait du message d'un `touchbar` précédent. |
+| `Tâche de fond` | Relance détachée du programme pour `-b`. |
 | `API privée DFRFoundation` | Chargement des fonctions privées, affichage et retrait de la Touch Bar système. |
 | `Vue du message` | `MessageView` : étiquette du texte, défilement, retrait au toucher. |
 | `Application` | `AppDelegate`, gestion des signaux (Ctrl-C…), détection du ✕, boucle principale. |
@@ -203,8 +225,8 @@ Chaque appel privé est d'abord vérifié (`responds(to:)`, `dlsym`). Si l'API n
 ## Limites connues
 
 - **API non documentée :** Apple ne garantit rien. Une future mise à jour de macOS peut la modifier ou la supprimer, et `touchbar` s'arrêterait alors avec l'erreur *« impossible d'afficher sur la Touch Bar »*.
-- **Un seul message à la fois conseillé :** le comportement avec plusieurs `touchbar` lancés en même temps n'a pas été testé. Le dernier lancé devrait passer au-dessus.
-- **Messages qui ressemblent à des options :** sans `--`, un mot qui vaut exactement `-t`, `-c`, `-s`, `-h`, `--` (ou une forme longue) est pris pour une option. Les autres textes commençant par un tiret, comme `-5°C`, s'affichent normalement. Mets `--` devant le message pour éviter le problème (voir [Afficher un texte qui ressemble à une option](#afficher-un-texte-qui-ressemble-à-une-option)).
+- **Un seul message à la fois :** chaque nouveau `touchbar` retire le précédent. Seuls les `touchbar` de cette version (qui écrivent le fichier PID) sont détectés : un ancien encore en cours se retire avec `pkill touchbar`. Deux lancements à la même fraction de seconde peuvent en laisser tourner deux.
+- **Messages qui ressemblent à des options :** sans `--`, un mot qui vaut exactement `-t`, `-c`, `-s`, `-b`, `-close`, `-h`, `--` (ou une forme longue) est pris pour une option. Les autres textes commençant par un tiret, comme `-5°C`, s'affichent normalement. Mets `--` devant le message pour éviter le problème (voir [Afficher un texte qui ressemble à une option](#afficher-un-texte-qui-ressemble-à-une-option)).
 - **Pas d'emoji en couleur garanti :** les emoji s'affichent, mais leur rendu dépend de la police système.
 - **Mise en forme :** le texte tient sur une seule ligne, sans gras ni mélange de couleurs dans un même message.
 
@@ -226,7 +248,7 @@ sudo pkill TouchBarServer; killall ControlStrip
 ```
 
 **Le message reste affiché après un plantage**
-Lance `pkill touchbar`. Si ça ne suffit pas, redémarre le service comme ci-dessus.
+Lance `touchbar -close`, ou `pkill touchbar`. Si ça ne suffit pas, redémarre le service comme ci-dessus.
 
 **Erreur de compilation `xcrun: error: invalid active developer path`**
 Les Command Line Tools manquent : `xcode-select --install`.
