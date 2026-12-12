@@ -148,8 +148,20 @@ func removePidFile() {
     }
 }
 
+/// Exécute `body` en tenant un verrou exclusif ($TMPDIR/touchbar.lock).
+/// Sans lui, deux touchbar lancés au même instant (cas courant avec les hooks)
+/// lisent tous deux l'ancien PID, puis l'un écrase le PID de l'autre :
+/// celui-là n'est plus jamais retiré et reste affiché.
+func withLock(_ body: () -> Void) {
+    let lockFile = (NSTemporaryDirectory() as NSString).appendingPathComponent("touchbar.lock")
+    let fd = open(lockFile, O_CREAT | O_RDWR, 0o600)
+    if fd >= 0 { flock(fd, LOCK_EX) }
+    body()
+    if fd >= 0 { flock(fd, LOCK_UN); close(fd) }
+}
+
 if closeOnly {
-    closePrevious()
+    withLock { closePrevious() }
     exit(0)
 }
 
@@ -185,8 +197,10 @@ if background {
     exit(0)
 }
 
-closePrevious()
-writePidFile()
+withLock {
+    closePrevious()
+    writePidFile()
+}
 
 // MARK: - API privée DFRFoundation
 

@@ -22,6 +22,7 @@ Un seul message est affiché à la fois : un nouveau `touchbar` remplace le pré
 - [Options](#options)
 - [Fermer le message](#fermer-le-message)
 - [Exemples pratiques](#exemples-pratiques)
+- [Afficher l'activité de Claude Code](#afficher-lactivité-de-claude-code)
 - [Codes de sortie](#codes-de-sortie)
 - [Fonctionnement](#fonctionnement)
 - [Limites connues](#limites-connues)
@@ -187,6 +188,82 @@ notif() { "$@" && touchbar -t 5 -c green -- "✅ $1 terminé" || touchbar -t 5 -
 # utilisation : notif npm test
 ```
 
+## Afficher l'activité de Claude Code
+
+`touchbar` peut montrer en direct ce que fait [Claude Code](https://claude.com/claude-code) : une réflexion, la lecture ou la modification d'un fichier, une question qui t'attend, etc. On utilise pour cela les **hooks** de Claude Code, des commandes qu'il lance automatiquement à certains moments.
+
+Les deux fichiers nécessaires sont dans le dossier [`claude/`](claude/) de ce dépôt.
+
+### Ce qui s'affiche
+
+| Moment (événement du hook) | Message | Couleur | Durée |
+|---|---|---|---|
+| Démarrage ou reprise d'une session (`SessionStart`) | Claude est prêt | vert | 15 s |
+| Envoi d'une question (`UserPromptSubmit`) | 💭 Je réfléchis… « début de la question » | bleu | 10 min |
+| Avant chaque outil (`PreToolUse`) | ⚙️ description de la commande, 📖 Lecture de *fichier*, ✏️ Modification de *fichier*, 🔍 Recherche…, 🌐…, 🤖 Agent… | jaune | 10 min |
+| Après chaque outil (`PostToolUse`) | 💭 Je réfléchis… | bleu | 10 min |
+| Compaction du contexte (`PreCompact`) | 🗜️ Compaction du contexte… | violet | 10 min |
+| Claude attend une réponse ou une autorisation (`Notification`) | ⏳ *message de Claude* | orange | jusqu'à fermeture |
+| Fin de la réponse (`Stop`) | ✅ Claude a terminé — *dossier* | vert | 15 s |
+
+Chaque nouveau message remplace le précédent. Les durées de 10 min sont un garde-fou : le message suivant arrive normalement bien avant. Les messages trop longs sont coupés à 70 caractères.
+
+### Installation
+
+**Prérequis :** `touchbar` installé dans `~/.local/bin` (voir [Installation](#installation)), et `jq`, fourni avec macOS depuis la version 15 (sinon : `brew install jq`).
+
+1. **Copier le script des hooks :**
+   ```bash
+   mkdir -p ~/.claude/hooks
+   cp ~/touchbar/claude/touchbar-status.sh ~/.claude/hooks/
+   ```
+
+2. **Déclarer les hooks dans `~/.claude/settings.json`.** Le fichier [`claude/settings-hooks.json`](claude/settings-hooks.json) contient la clé `hooks` à ajouter. Elle déclare le même script pour les 7 événements :
+   ```json
+   {
+     "hooks": {
+       "SessionStart": [
+         { "matcher": "startup|resume",
+           "hooks": [{ "type": "command", "timeout": 5,
+                       "command": "sh \"$HOME/.claude/hooks/touchbar-status.sh\" || true" }] }
+       ],
+       "UserPromptSubmit": [
+         { "hooks": [{ "type": "command", "timeout": 5,
+                       "command": "sh \"$HOME/.claude/hooks/touchbar-status.sh\" || true" }] }
+       ]
+     }
+   }
+   ```
+   (Même bloc pour `PreToolUse`, `PostToolUse`, `PreCompact`, `Notification` et `Stop`.)
+
+   - **S'il n'y a pas encore de `~/.claude/settings.json` :**
+     ```bash
+     cp ~/touchbar/claude/settings-hooks.json ~/.claude/settings.json
+     ```
+   - **S'il existe déjà, mais sans clé `hooks` :** fusionner avec `jq`, après une sauvegarde :
+     ```bash
+     cp ~/.claude/settings.json ~/.claude/settings.json.bak
+     jq -s '.[0] * .[1]' ~/.claude/settings.json.bak ~/touchbar/claude/settings-hooks.json > ~/.claude/settings.json
+     ```
+   - **S'il contient déjà des hooks :** ajoute les blocs à la main, car la fusion ci-dessus remplacerait les tiens pour les mêmes événements.
+
+3. **Relancer Claude Code.** « Claude est prêt » doit s'afficher en vert. Avec `/hooks` dans Claude Code, tu peux vérifier que les hooks sont bien pris en compte.
+
+### Fonctionnement
+
+Claude Code envoie au script, sur son entrée standard, un JSON qui décrit l'événement (`hook_event_name`, `tool_name`, `tool_input`, `prompt`, `cwd`, etc.). Le script en tire une couleur, une durée et un message avec `jq`, puis lance `touchbar -b … -- "message"`. Avec `-b`, l'affichage part en tâche de fond et Claude n'est jamais ralenti. Avec `--`, aucun texte ne peut être pris pour une option.
+
+Le script ne fait **jamais** échouer Claude : il quitte sans rien faire si `touchbar` est absent, ignore toutes les erreurs, et chaque hook se termine par `|| true` avec un délai maximum de 5 s.
+
+Pour changer un texte, une couleur ou une durée, modifie `~/.claude/hooks/touchbar-status.sh` : chaque événement correspond à une ligne `[couleur, durée, message]`, où la durée `"0"` signifie « jusqu'à fermeture ». La modification est prise en compte immédiatement, sans relancer Claude.
+
+### Désactiver
+
+Retire la clé `hooks` (ou les blocs qui appellent `touchbar-status.sh`) de `~/.claude/settings.json`, puis supprime le script :
+```bash
+rm ~/.claude/hooks/touchbar-status.sh
+```
+
 ## Codes de sortie
 
 | Code | Signification |
@@ -206,7 +283,7 @@ Avec l'API publique d'Apple (`NSTouchBar`), une application ne peut afficher sa 
 4. La fonction privée `DFRSystemModalShowsCloseBoxWhenFrontMost` de `DFRFoundation.framework` affiche le bouton ✕. Elle est chargée dynamiquement avec `dlopen`/`dlsym`.
 5. À la fermeture, `dismissSystemModalTouchBar:` rend la main au système. Un minuteur vérifie toutes les 0,5 s si la barre est encore visible : si l'utilisateur l'a fermée avec le ✕, le programme se termine aussi.
 
-6. **Un seul message à la fois :** le PID du `touchbar` en cours est noté dans `$TMPDIR/touchbar.pid`. Au démarrage (et avec `-close`), s'il désigne un processus encore vivant nommé `touchbar`, celui-ci reçoit `SIGTERM` ; on attend qu'il ait retiré sa barre et quitté (au plus 2 s, sinon `SIGKILL`). Le fichier est supprimé à la sortie, seulement s'il contient encore notre PID.
+6. **Un seul message à la fois :** le PID du `touchbar` en cours est noté dans `$TMPDIR/touchbar.pid`. Au démarrage (et avec `-close`), s'il désigne un processus encore vivant nommé `touchbar`, celui-ci reçoit `SIGTERM` ; on attend qu'il ait retiré sa barre et quitté (au plus 2 s, sinon `SIGKILL`). Le fichier est supprimé à la sortie, seulement s'il contient encore notre PID. Ces étapes se font sous un verrou exclusif (`flock` sur `$TMPDIR/touchbar.lock`) : sans lui, deux `touchbar` lancés au même instant (fréquent avec des hooks) lisaient le même ancien PID, et l'un des deux restait affiché indéfiniment.
 7. **Tâche de fond (`-b`) :** le programme se relance lui-même avec `posix_spawn`, dans une nouvelle session (`POSIX_SPAWN_SETSID`, donc pas de `SIGHUP` à la fermeture du Terminal), entrée et sortie standard redirigées vers `/dev/null`. L'entrée standard ayant déjà été lue, le message est passé en argument après `--`. La sortie d'erreur reste celle du Terminal.
 
 Chaque appel privé est d'abord vérifié (`responds(to:)`, `dlsym`). Si l'API n'existe plus, le programme s'arrête avec une erreur au lieu de planter.
@@ -225,7 +302,7 @@ Chaque appel privé est d'abord vérifié (`responds(to:)`, `dlsym`). Si l'API n
 ## Limites connues
 
 - **API non documentée :** Apple ne garantit rien. Une future mise à jour de macOS peut la modifier ou la supprimer, et `touchbar` s'arrêterait alors avec l'erreur *« impossible d'afficher sur la Touch Bar »*.
-- **Un seul message à la fois :** chaque nouveau `touchbar` retire le précédent. Seuls les `touchbar` de cette version (qui écrivent le fichier PID) sont détectés : un ancien encore en cours se retire avec `pkill touchbar`. Deux lancements à la même fraction de seconde peuvent en laisser tourner deux.
+- **Un seul message à la fois :** chaque nouveau `touchbar` retire le précédent. Seuls les `touchbar` de cette version (qui écrivent le fichier PID) sont détectés : un ancien encore en cours se retire avec `pkill touchbar`.
 - **Messages qui ressemblent à des options :** sans `--`, un mot qui vaut exactement `-t`, `-c`, `-s`, `-b`, `-close`, `-h`, `--` (ou une forme longue) est pris pour une option. Les autres textes commençant par un tiret, comme `-5°C`, s'affichent normalement. Mets `--` devant le message pour éviter le problème (voir [Afficher un texte qui ressemble à une option](#afficher-un-texte-qui-ressemble-à-une-option)).
 - **Pas d'emoji en couleur garanti :** les emoji s'affichent, mais leur rendu dépend de la police système.
 - **Mise en forme :** le texte tient sur une seule ligne, sans gras ni mélange de couleurs dans un même message.
@@ -255,7 +332,10 @@ Les Command Line Tools manquent : `xcode-select --install`.
 
 ## Désinstallation
 
+Si tu as configuré l'[intégration Claude Code](#afficher-lactivité-de-claude-code), retire aussi ses hooks de `~/.claude/settings.json`.
+
 ```bash
 rm ~/.local/bin/touchbar
+rm ~/.claude/hooks/touchbar-status.sh   # si tu as installé l'intégration Claude Code
 rm -rf ~/touchbar      # supprime aussi le code source et cette documentation
 ```
