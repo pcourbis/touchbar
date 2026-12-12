@@ -205,6 +205,7 @@ Les deux fichiers nécessaires sont dans le dossier [`claude/`](claude/) de ce d
 | Compaction du contexte (`PreCompact`) | 🗜️ Compaction du contexte… | violet | 10 min |
 | Claude attend une réponse ou une autorisation (`Notification`) | ⏳ *message de Claude* | orange | jusqu'à fermeture |
 | Fin de la réponse (`Stop`) | ✅ Claude a terminé — *dossier* | vert | 15 s |
+| Fermeture de Claude Code (`SessionEnd`) | *(le message affiché est retiré, avec `touchbar -close`)* | | |
 
 Chaque nouveau message remplace le précédent. Les durées de 10 min sont un garde-fou : le message suivant arrive normalement bien avant. Les messages trop longs sont coupés à 70 caractères.
 
@@ -218,7 +219,7 @@ Chaque nouveau message remplace le précédent. Les durées de 10 min sont un ga
    cp ~/touchbar/claude/touchbar-status.sh ~/.claude/hooks/
    ```
 
-2. **Déclarer les hooks dans `~/.claude/settings.json`.** Le fichier [`claude/settings-hooks.json`](claude/settings-hooks.json) contient la clé `hooks` à ajouter. Elle déclare le même script pour les 7 événements :
+2. **Déclarer les hooks dans `~/.claude/settings.json`.** Le fichier [`claude/settings-hooks.json`](claude/settings-hooks.json) contient la clé `hooks` à ajouter. Elle déclare le même script pour les 8 événements :
    ```json
    {
      "hooks": {
@@ -234,7 +235,7 @@ Chaque nouveau message remplace le précédent. Les durées de 10 min sont un ga
      }
    }
    ```
-   (Même bloc pour `PreToolUse`, `PostToolUse`, `PreCompact`, `Notification` et `Stop`.)
+   (Même bloc pour `PreToolUse`, `PostToolUse`, `PreCompact`, `Notification`, `Stop` et `SessionEnd`.)
 
    - **S'il n'y a pas encore de `~/.claude/settings.json` :**
      ```bash
@@ -251,7 +252,7 @@ Chaque nouveau message remplace le précédent. Les durées de 10 min sont un ga
 
 ### Fonctionnement
 
-Claude Code envoie au script, sur son entrée standard, un JSON qui décrit l'événement (`hook_event_name`, `tool_name`, `tool_input`, `prompt`, `cwd`, etc.). Le script en tire une couleur, une durée et un message avec `jq`, puis lance `touchbar -b … -- "message"`. Avec `-b`, l'affichage part en tâche de fond et Claude n'est jamais ralenti. Avec `--`, aucun texte ne peut être pris pour une option.
+Claude Code envoie au script, sur son entrée standard, un JSON qui décrit l'événement (`hook_event_name`, `tool_name`, `tool_input`, `prompt`, `cwd`, etc.). Le script en tire une couleur, une durée et un message avec `jq`, puis lance `touchbar -b … -- "message"`. Avec `-b`, l'affichage part en tâche de fond et Claude n'est jamais ralenti. Avec `--`, aucun texte ne peut être pris pour une option. À la fermeture de Claude Code (`SessionEnd`), le script lance `touchbar -close` : le dernier message ne reste donc pas affiché une fois Claude quitté.
 
 Le script ne fait **jamais** échouer Claude : il quitte sans rien faire si `touchbar` est absent, ignore toutes les erreurs, et chaque hook se termine par `|| true` avec un délai maximum de 5 s.
 

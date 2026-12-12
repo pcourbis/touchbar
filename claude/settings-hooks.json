@@ -77,6 +77,17 @@
           }
         ]
       }
+    ],
+    "SessionEnd": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "sh \"$HOME/.claude/hooks/touchbar-status.sh\" || true",
+            "timeout": 5
+          }
+        ]
+      }
     ]
   }
 }

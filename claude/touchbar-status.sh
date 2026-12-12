@@ -8,6 +8,12 @@ TB="$HOME/.local/bin/touchbar"
 
 in=$(cat)
 
+# Fermeture de Claude : retire le dernier message affiché.
+if [ "$(printf '%s' "$in" | jq -r '.hook_event_name // ""' 2>/dev/null)" = "SessionEnd" ]; then
+  "$TB" -close >/dev/null 2>&1
+  exit 0
+fi
+
 # Construit "couleur<TAB>durée<TAB>message" selon l'événement.
 line=$(printf '%s' "$in" | jq -r '
   def base: split("/") | last;
