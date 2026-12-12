@@ -51,7 +51,7 @@ line=$(printf '%s' "$in" | jq -r '
     elif $ev == "Notification" then
       ["orange", "0", "⏳ " + (.message // "Claude attend ta réponse")]
     elif $ev == "Stop" then
-      ["green", "15", "✅ Claude a terminé" + (dir | if . != "" then " — " + . else "" end)]
+      ["green", "0", "✅ Claude a terminé" + (dir | if . != "" then " — " + . else "" end)]
     else empty end
   | .[2] |= cut(70)
   | join("\t")

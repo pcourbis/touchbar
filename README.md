@@ -204,7 +204,7 @@ Les deux fichiers nécessaires sont dans le dossier [`claude/`](claude/) de ce d
 | Après chaque outil (`PostToolUse`) | 💭 Je réfléchis… | bleu | 10 min |
 | Compaction du contexte (`PreCompact`) | 🗜️ Compaction du contexte… | violet | 10 min |
 | Claude attend une réponse ou une autorisation (`Notification`) | ⏳ *message de Claude* | orange | jusqu'à fermeture |
-| Fin de la réponse (`Stop`) | ✅ Claude a terminé — *dossier* | vert | 15 s |
+| Fin de la réponse (`Stop`) | ✅ Claude a terminé — *dossier* | vert | jusqu'au message suivant |
 | Fermeture de Claude Code (`SessionEnd`) | *(le message affiché est retiré, avec `touchbar -close`)* | | |
 
 Chaque nouveau message remplace le précédent. Les durées de 10 min sont un garde-fou : le message suivant arrive normalement bien avant. Les messages trop longs sont coupés à 70 caractères.
